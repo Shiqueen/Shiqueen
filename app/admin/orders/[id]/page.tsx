@@ -2,14 +2,23 @@ import Link from "next/link";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Mail, MessageCircle, Phone, Printer } from "lucide-react";
-import { getOrderAdmin } from "@/lib/server/admin/orders";
+import { getOrderAdmin, HOLDS_STOCK } from "@/lib/server/admin/orders";
+import { deleteOrderAction } from "@/app/admin/_actions/orders";
+import DeleteButton from "@/components/admin/DeleteButton";
 import { Card, DetailRow, PageHeader } from "@/components/admin/ui";
 import OrderBreakdown from "@/components/orders/OrderBreakdown";
 import OrderTimeline from "@/components/orders/OrderTimeline";
 import { OrderStatusBadge, PaymentStatusBadge } from "@/components/orders/StatusBadges";
 import { NotesForm, PaymentForm, ShippingForm, StatusForm } from "@/components/admin/OrderForms";
 import CopyButton from "@/components/admin/CopyButton";
-import { formatDate } from "@/lib/format";
+import ShiprocketPanel from "@/components/admin/ShiprocketPanel";
+import OrderProgress from "@/components/orders/OrderProgress";
+import ShipmentTracking from "@/components/orders/ShipmentTracking";
+import TrackingAutoRefresh from "@/components/orders/TrackingAutoRefresh";
+import { autoSyncShipmentAction } from "@/app/admin/_actions/shipping";
+import { isShiprocketConfigured } from "@/lib/server/shiprocket";
+import { DEFAULT_PACKAGE, trackingSnapshot } from "@/lib/shipping";
+import { formatDate, inr } from "@/lib/format";
 
 export const metadata: Metadata = { title: "Order" };
 
@@ -31,9 +40,20 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
   ]
     .filter(Boolean)
     .join("\n");
+  const estimatedWeight = Math.round((order.item_count * DEFAULT_PACKAGE.itemWeightKg + DEFAULT_PACKAGE.packagingWeightKg) * 100) / 100;
+  const deleteWarning = [
+    `Delete order ${order.order_number} permanently? This can't be undone, and the customer will no longer see it.`,
+    order.payment_status === "paid" &&
+      `This order is PAID (${inr(order.total)}). Deleting does not refund the customer and removes the payment record from here.`,
+    order.shiprocket_order_id && "This order is on Shiprocket. Deleting it here does not cancel it there.",
+    HOLDS_STOCK.includes(order.status) && "Its items will go back into stock.",
+  ]
+    .filter(Boolean)
+    .join("\n\n");
 
   return (
     <>
+      <TrackingAutoRefresh orderId={order.id} snapshot={trackingSnapshot(order)} action={autoSyncShipmentAction} />
       <PageHeader
         title={`Order ${order.order_number}`}
         description={`Placed ${formatDate(order.created_at, true)}`}
@@ -53,8 +73,13 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
         }
       />
 
+      <div className="mb-6">
+        <OrderProgress status={order.status} placedAt={order.created_at} history={order.history} />
+      </div>
+
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
-        <div className="space-y-6 xl:col-span-2">
+        {/* Below xl this wrapper dissolves, so the action cards can sit between its cards (see order-* below). */}
+        <div className="contents xl:col-span-2 xl:block xl:space-y-6">
           <Card title={`Items (${order.item_count})`}>
             <OrderBreakdown items={order.items} totals={order} showSku />
           </Card>
@@ -115,47 +140,90 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
             </dl>
           </Card>
 
-          <Card title="Timeline">
-            <OrderTimeline history={order.history} showAuthor />
-          </Card>
+          {/* Kept on the wide side so the two columns end at about the same height. */}
+          <div className="order-2 grid grid-cols-1 items-start gap-6 md:grid-cols-2 xl:order-0">
+            <Card title="Payment">
+              <PaymentForm id={order.id} paymentStatus={order.payment_status} />
+              {(order.razorpay_order_id || order.razorpay_payment_id) && (
+                <div className="mt-5 space-y-3 border-t border-[#EFE8DD] pt-4">
+                  {order.razorpay_order_id && (
+                    <div className="rounded-xl border border-[#EFE8DD] bg-[#FDFBF7] p-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold uppercase tracking-wider text-[#171717]/55">Razorpay Order ID</span>
+                        <CopyButton value={order.razorpay_order_id} compact />
+                      </div>
+                      <p className="mt-1.5 break-all font-mono text-xs text-[#171717] select-all">{order.razorpay_order_id}</p>
+                    </div>
+                  )}
+                  {order.razorpay_payment_id && (
+                    <div className="rounded-xl border border-[#EFE8DD] bg-[#FDFBF7] p-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold uppercase tracking-wider text-[#171717]/55">Razorpay Payment ID</span>
+                        <CopyButton value={order.razorpay_payment_id} compact />
+                      </div>
+                      <p className="mt-1.5 break-all font-mono text-xs text-[#171717] select-all">{order.razorpay_payment_id}</p>
+                    </div>
+                  )}
+                </div>
+              )}
+            </Card>
+            <div className="space-y-6">
+              <Card title="Timeline">
+                <OrderTimeline history={order.history} showAuthor />
+              </Card>
+              <Card title="Internal notes">
+                <NotesForm id={order.id} notes={order.admin_notes} />
+              </Card>
+            </div>
+          </div>
         </div>
 
-        <div className="space-y-6">
+        {/* On phones and tablets these follow "Customer & delivery"; on wide screens they're the right column. */}
+        <div className="order-1 space-y-6 xl:order-0">
           <Card title="Fulfilment">
             <StatusForm id={order.id} status={order.status} hasEmail={Boolean(order.email)} />
           </Card>
-          <Card title="Payment">
-            <PaymentForm id={order.id} paymentStatus={order.payment_status} />
-            {(order.razorpay_order_id || order.razorpay_payment_id) && (
-              <div className="mt-5 space-y-3 border-t border-[#EFE8DD] pt-4">
-                {order.razorpay_order_id && (
-                  <div className="rounded-xl border border-[#EFE8DD] bg-[#FDFBF7] p-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-semibold uppercase tracking-wider text-[#171717]/55">Razorpay Order ID</span>
-                      <CopyButton value={order.razorpay_order_id} compact />
-                    </div>
-                    <p className="mt-1.5 break-all font-mono text-xs text-[#171717] select-all">{order.razorpay_order_id}</p>
-                  </div>
-                )}
-                {order.razorpay_payment_id && (
-                  <div className="rounded-xl border border-[#EFE8DD] bg-[#FDFBF7] p-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-semibold uppercase tracking-wider text-[#171717]/55">Razorpay Payment ID</span>
-                      <CopyButton value={order.razorpay_payment_id} compact />
-                    </div>
-                    <p className="mt-1.5 break-all font-mono text-xs text-[#171717] select-all">{order.razorpay_payment_id}</p>
-                  </div>
-                )}
-              </div>
-            )}
+          <Card title="Shiprocket">
+            <ShiprocketPanel
+              orderId={order.id}
+              status={order.status}
+              configured={isShiprocketConfigured()}
+              shiprocketOrderId={order.shiprocket_order_id}
+              shipmentId={order.shiprocket_shipment_id}
+              shipmentStatus={order.shiprocket_status}
+              awb={order.tracking_number}
+              defaults={{
+                weight: estimatedWeight,
+                length: DEFAULT_PACKAGE.lengthCm,
+                breadth: DEFAULT_PACKAGE.breadthCm,
+                height: DEFAULT_PACKAGE.heightCm,
+              }}
+            >
+              {order.tracking_number && (
+                <ShipmentTracking
+                  courier={order.courier}
+                  awb={order.tracking_number}
+                  trackingUrl={order.tracking_url}
+                  status={order.shiprocket_status}
+                  location={order.shiprocket_location}
+                  scans={order.shiprocket_scans}
+                />
+              )}
+            </ShiprocketPanel>
           </Card>
-          <Card title="Shipping & tracking">
-            <ShippingForm id={order.id} courier={order.courier} trackingNumber={order.tracking_number} trackingUrl={order.tracking_url} />
-          </Card>
-          <Card title="Internal notes">
-            <NotesForm id={order.id} notes={order.admin_notes} />
-          </Card>
+          {/* Hand-typed tracking, for orders shipped outside Shiprocket (a sync would overwrite it). */}
+          {!order.shiprocket_order_id && (
+            <Card title="Shipping & tracking">
+              <ShippingForm id={order.id} courier={order.courier} trackingNumber={order.tracking_number} trackingUrl={order.tracking_url} />
+            </Card>
+          )}
         </div>
+      </div>
+
+      <div className="mt-6">
+        <Card title="Delete order" description="Removes the order for good. To keep a record of it, set the status to Cancelled instead.">
+          <DeleteButton action={deleteOrderAction} id={order.id} confirmText={deleteWarning} label="Delete order" />
+        </Card>
       </div>
     </>
   );

@@ -4,6 +4,9 @@ import { Eye, Printer, ShoppingBag } from "lucide-react";
 import { listOrdersAdmin } from "@/lib/server/admin/orders";
 import { Card, EmptyState, FilterSelect, PageHeader, Pagination, SearchBar, withParams } from "@/components/admin/ui";
 import { OrderStatusBadge, PaymentStatusBadge } from "@/components/orders/StatusBadges";
+import SyncAllShipmentsButton from "@/components/admin/SyncAllShipmentsButton";
+import { Alert } from "@/components/ui/form";
+import { isShiprocketConfigured } from "@/lib/server/shiprocket";
 import { ORDER_STATUSES, ORDER_STATUS_LABEL, PAYMENT_STATUSES, PAYMENT_STATUS_LABEL, formatDate, inr } from "@/lib/format";
 
 export const metadata: Metadata = { title: "Orders" };
@@ -19,7 +22,17 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
 
   return (
     <>
-      <PageHeader title="Orders" description={`${data.total} order${data.total === 1 ? "" : "s"}${hasFilters ? " match your filters" : ""}`} />
+      <PageHeader
+        title="Orders"
+        description={`${data.total} order${data.total === 1 ? "" : "s"}${hasFilters ? " match your filters" : ""}`}
+        actions={isShiprocketConfigured() && <SyncAllShipmentsButton />}
+      />
+
+      {sp.deleted && (
+        <div className="mb-5">
+          <Alert tone="success">Order deleted.</Alert>
+        </div>
+      )}
 
       <div className="mb-5">
         <SearchBar action="/admin/orders" q={sp.q} placeholder="Search order number, name, email or phone">

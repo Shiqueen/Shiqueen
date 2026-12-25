@@ -2,6 +2,8 @@
 
 import { after } from "next/server";
 import { refresh } from "next/cache";
+import { redirect } from "next/navigation";
+import { deleteOrder } from "@/lib/server/admin/orders";
 import { sql } from "@/lib/server/db";
 import { requireAdmin } from "@/lib/server/session";
 import { refreshStorefront } from "@/lib/server/revalidate";
@@ -76,6 +78,26 @@ export async function updateOrderStatusAction(_prev: FormState, fd: FormData): P
   }
   refresh();
   return { message: `Status changed to ${ORDER_STATUS_LABEL[status]}${restocked ? " — items returned to stock" : ""}${notify && order?.email ? " — customer emailed" : ""}.` };
+}
+
+export async function deleteOrderAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  const admin = await requireAdmin();
+  const id = str(fd, "id", 40);
+  if (!isUuid(id)) return { error: "Invalid order." };
+
+  let deleted: Awaited<ReturnType<typeof deleteOrder>>;
+  try {
+    deleted = await deleteOrder(id);
+  } catch (err) {
+    console.error("[admin] deleteOrder", err);
+    return { error: "Could not delete the order. Please try again." };
+  }
+  if (!deleted) return { error: "Order not found." };
+
+  // The row is gone, so keep a trace of who removed it in the server log.
+  console.info(`[admin] order ${deleted.orderNumber} deleted by user ${admin.id}`);
+  if (deleted.restocked) refreshStorefront();
+  redirect("/admin/orders?deleted=1");
 }
 
 export async function updatePaymentStatusAction(_prev: FormState, fd: FormData): Promise<FormState> {

@@ -43,6 +43,8 @@ interface ProductRow {
   features: string[];
   specifications: ProductSpecItem[];
   finishes: string[];
+  seo_title: string;
+  seo_description: string;
   rating: number;
   review_count: number;
   images: string[];
@@ -63,7 +65,7 @@ async function loadCatalog() {
   const products = await sql<ProductRow[]>`
     select p.id, p.name, p.slug, p.category_id, p.description, p.price, p.compare_at_price, p.stock,
            p.track_inventory, p.is_featured, p.badge, p.plating, p.material, p.features, p.specifications,
-           p.finishes, p.created_at,
+           p.finishes, p.seo_title, p.seo_description, p.created_at,
            coalesce((select round(avg(r.rating)::numeric, 1)::float8 from reviews r where r.product_id = p.id and r.status = 'approved'), 0) as rating,
            (select count(*)::int from reviews r where r.product_id = p.id and r.status = 'approved') as review_count,
            coalesce((select array_agg(i.url order by i.sort_order, i.created_at) from product_images i where i.product_id = p.id), '{}') as images
@@ -225,6 +227,8 @@ export async function getProductPageData(slug: string) {
   return {
     product,
     collection,
+    /** Search-engine text set in the admin; empty strings mean "use the defaults". */
+    seo: { title: row.seo_title, description: row.seo_description },
     specifications: product.specifications ?? [],
     relatedProducts: scored.map(({ p, pp }) => toCatalogProduct(p, pp)),
   };

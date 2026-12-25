@@ -16,6 +16,7 @@ import ReviewsSection from "./ReviewsSection";
 import { WhatsAppIcon } from "@/components/Header";
 import ProductCard from "@/components/collection/ProductCard";
 import WishlistButton from "@/components/WishlistButton";
+import { checkPincodeAction } from "@/app/products/pincode-actions";
 
 interface ProductDetailViewProps {
   product: CatalogProduct;
@@ -471,7 +472,8 @@ export default function ProductDetailView({
 
   // Pincode checker state
   const [pincode, setPincode] = useState<string>("");
-  const [pincodeResult, setPincodeResult] = useState<string | null>(null);
+  const [pincodeResult, setPincodeResult] = useState<{ ok: boolean; text: string } | null>(null);
+  const [checkingPincode, setCheckingPincode] = useState(false);
 
   // Sticky bar visibility on scroll
   const [showStickyBar, setShowStickyBar] = useState(false);
@@ -526,11 +528,20 @@ export default function ProductDetailView({
     setTimeout(() => setCopiedCode(null), 2000);
   };
 
-  const handleCheckPincode = (e: React.FormEvent) => {
+  const handleCheckPincode = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleaned = pincode.trim();
     if (!/^\d{6}$/.test(cleaned)) {
-      setPincodeResult("Please enter a valid 6-digit Indian pincode.");
+      setPincodeResult({ ok: false, text: "Please enter a valid 6-digit Indian pincode." });
+      return;
+    }
+    setCheckingPincode(true);
+    setPincodeResult(null);
+    // Live courier check when Shiprocket is set up; otherwise the standard estimate.
+    const check = await checkPincodeAction(cleaned).catch(() => null);
+    setCheckingPincode(false);
+    if (check?.result === "unserviceable") {
+      setPincodeResult({ ok: false, text: `Sorry, our couriers don't deliver to ${cleaned} yet.` });
       return;
     }
     const deliveryDate = new Date();
@@ -540,7 +551,9 @@ export default function ProductDetailView({
       day: "numeric",
       month: "short",
     });
-    setPincodeResult(pp.pincode_message.replace("{date}", formatted).replace("{pincode}", cleaned));
+    const message = pp.pincode_message.replace("{date}", formatted).replace("{pincode}", cleaned);
+    const noCod = check?.result === "serviceable" && !check.cod;
+    setPincodeResult({ ok: true, text: noCod ? `${message} (Cash on Delivery isn't available here.)` : message });
   };
 
   const outOfStock = !product.inStock;
@@ -809,12 +822,16 @@ export default function ProductDetailView({
                 <span className="font-sans text-2xl font-bold text-[#111111] sm:text-3xl xl:text-[32px] 2xl:text-4xl">
                   Rs. {product.price.toLocaleString("en-IN")}.00
                 </span>
-                <span className="font-sans text-sm font-medium text-[#757575] line-through sm:text-base xl:text-lg xl:font-semibold xl:text-[#171717]/60">
-                  Rs. {product.originalPrice.toLocaleString("en-IN")}.00
-                </span>
-                <span className="rounded-full bg-[#111111] px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-[#FAF6EE] xl:text-xs">
-                  Save ₹{savings.toLocaleString("en-IN")} ({discountPercent}% OFF)
-                </span>
+                {savings > 0 && (
+                  <>
+                    <span className="font-sans text-sm font-medium text-[#757575] line-through sm:text-base xl:text-lg xl:font-semibold xl:text-[#171717]/60">
+                      Rs. {product.originalPrice.toLocaleString("en-IN")}.00
+                    </span>
+                    <span className="rounded-full bg-[#111111] px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-[#FAF6EE] xl:text-xs">
+                      Save ₹{savings.toLocaleString("en-IN")} ({discountPercent}% OFF)
+                    </span>
+                  </>
+                )}
               </div>
               <p className="mt-1.5 text-[11px] font-medium text-[#171717]/65 xl:text-xs xl:font-semibold xl:text-[#171717]/80 2xl:text-[13px]">
                 {pp.price_note}
@@ -969,15 +986,19 @@ export default function ProductDetailView({
                 />
                 <button
                   type="submit"
-                  className="absolute right-1 top-1 bottom-1 flex items-center justify-center rounded-full bg-[#1A1410] px-4.5 text-xs font-bold uppercase tracking-wider text-white shadow-xs transition hover:bg-[#8C671A] active:scale-95"
+                  disabled={checkingPincode}
+                  className="absolute right-1 top-1 bottom-1 flex items-center justify-center rounded-full bg-[#1A1410] px-4.5 text-xs font-bold uppercase tracking-wider text-white shadow-xs transition hover:bg-[#8C671A] active:scale-95 disabled:opacity-60"
                 >
-                  Check
+                  {checkingPincode ? "Checking…" : "Check"}
                 </button>
               </div>
               {pincodeResult && (
-                <p className="mt-2 inline-flex items-center gap-1.5 text-xs font-semibold text-[#137333] xl:text-[13px]">
-                  <CheckSvg className="h-3.5 w-3.5" />
-                  <span>{pincodeResult}</span>
+                <p
+                  role="status"
+                  className={`mt-2 inline-flex items-center gap-1.5 text-xs font-semibold xl:text-[13px] ${pincodeResult.ok ? "text-[#137333]" : "text-[#B42318]"}`}
+                >
+                  {pincodeResult.ok && <CheckSvg className="h-3.5 w-3.5" />}
+                  <span>{pincodeResult.text}</span>
                 </p>
               )}
             </form>

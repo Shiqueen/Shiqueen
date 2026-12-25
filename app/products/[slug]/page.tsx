@@ -25,20 +25,22 @@ export async function generateStaticParams() {
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
   const { slug } = await params;
   const BRAND = (await getPublicSite()).content.brand;
-  const product = (await getProductPageData(slug))?.product;
+  const data = await getProductPageData(slug);
 
-  if (!product) {
+  if (!data) {
     return {
       title: `Product Not Found | ${BRAND.name}`,
     };
   }
 
+  const { product, seo } = data;
+  const description = seo.description || product.description;
   return {
-    title: `Buy ${product.name} — ${product.plating} | ${BRAND.name}`,
-    description: product.description,
+    title: seo.title || `Buy ${product.name} — ${product.plating} | ${BRAND.name}`,
+    description,
     openGraph: {
-      title: `${product.name} | ${BRAND.name}`,
-      description: product.description,
+      title: seo.title || `${product.name} | ${BRAND.name}`,
+      description,
       images: [product.primaryImage, product.hoverImage],
     },
   };

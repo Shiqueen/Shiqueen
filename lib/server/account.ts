@@ -8,9 +8,10 @@ import type { OrderStatus, PaymentStatus } from "@/lib/format";
 export async function getMyOrders(limit = 50) {
   const user = await requireUser();
   const rows = await sql<
-    { id: string; order_number: string; total: number; status: OrderStatus; payment_status: PaymentStatus; payment_method: "prepaid" | "cod"; created_at: Date; item_count: number; first_image: string | null }[]
+    { id: string; order_number: string; total: number; status: OrderStatus; payment_status: PaymentStatus; payment_method: "prepaid" | "cod"; created_at: Date; item_count: number; first_image: string | null; courier: string; tracking_number: string; tracking_url: string }[]
   >`
     select o.id, o.order_number, o.total, o.status, o.payment_status, o.payment_method, o.created_at,
+           o.courier, o.tracking_number, o.tracking_url,
            (select coalesce(sum(quantity), 0)::int from order_items i where i.order_id = o.id) as item_count,
            (select i.image_url from order_items i where i.order_id = o.id limit 1) as first_image
     from orders o

@@ -310,3 +310,16 @@ create table if not exists checkout_intents (
 );
 create index if not exists checkout_intents_status_idx on checkout_intents(status, created_at desc);
 alter table checkout_intents enable row level security;
+
+-- ───────────────────────── v3: Shiprocket shipping ─────────────────────────
+-- Courier, AWB and tracking link reuse orders.courier / tracking_number / tracking_url.
+alter table orders add column if not exists shiprocket_order_id    text not null default '';
+alter table orders add column if not exists shiprocket_shipment_id text not null default '';
+alter table orders add column if not exists shiprocket_status      text not null default '';
+alter table orders add column if not exists shiprocket_location    text not null default '';
+alter table orders add column if not exists shiprocket_scans       jsonb not null default '[]'::jsonb;
+alter table orders add column if not exists shiprocket_synced_at   timestamptz;
+-- Short-lived lock so one order can't be pushed to Shiprocket twice.
+alter table orders add column if not exists shiprocket_pushing_at  timestamptz;
+create index if not exists orders_shiprocket_order_idx on orders(shiprocket_order_id) where shiprocket_order_id <> '';
+create index if not exists orders_tracking_number_idx on orders(tracking_number) where tracking_number <> '';

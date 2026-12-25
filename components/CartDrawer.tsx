@@ -287,12 +287,14 @@ export default function CartDrawer() {
                         <span className="font-sans text-sm font-bold text-[#111111]">
                           ₹{(item.price * item.quantity).toLocaleString("en-IN")}
                         </span>
-                        <span className="ml-1.5 text-[11px] font-medium text-[#171717]/65 line-through xl:font-semibold xl:text-[#171717]/75">
-                          ₹
-                          {(item.originalPrice * item.quantity).toLocaleString(
-                            "en-IN"
-                          )}
-                        </span>
+                        {item.originalPrice > item.price && (
+                          <span className="ml-1.5 text-[11px] font-medium text-[#171717]/65 line-through xl:font-semibold xl:text-[#171717]/75">
+                            ₹
+                            {(item.originalPrice * item.quantity).toLocaleString(
+                              "en-IN"
+                            )}
+                          </span>
+                        )}
                       </div>
                     </div>
                   </div>

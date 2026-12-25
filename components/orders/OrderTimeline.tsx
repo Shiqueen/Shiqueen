@@ -9,11 +9,12 @@ function historyLabel(status: string) {
 }
 
 function parseNoteSource(note: string): { text: string; source: string | null } {
-  const match = note.match(/\s*\[(webhook|checkout)\]\s*$/i);
+  const match = note.match(/\s*\[(webhook|checkout|shiprocket)\]\s*$/i);
   if (!match) return { text: note, source: null };
+  const sources: Record<string, string> = { webhook: "Webhook", checkout: "Checkout", shiprocket: "Shiprocket" };
   return {
     text: note.slice(0, match.index).trim(),
-    source: match[1].toLowerCase() === "webhook" ? "Webhook" : "Checkout",
+    source: sources[match[1].toLowerCase()],
   };
 }
 

@@ -10,6 +10,11 @@ import { OrderStatusBadge, PaymentStatusBadge } from "@/components/orders/Status
 import { formatDate } from "@/lib/format";
 import { getPublicSite } from "@/lib/server/content";
 import { whatsappUrl } from "@/lib/site-types";
+import OrderProgress from "@/components/orders/OrderProgress";
+import ShipmentTracking from "@/components/orders/ShipmentTracking";
+import TrackingAutoRefresh from "@/components/orders/TrackingAutoRefresh";
+import { refreshMyTrackingAction } from "@/app/account/_tracking-actions";
+import { trackingSnapshot } from "@/lib/shipping";
 
 export const metadata: Metadata = { title: "Order details" };
 
@@ -26,6 +31,7 @@ export default async function MyOrderPage({ params }: { params: Promise<{ id: st
 
   return (
     <div className="space-y-6">
+      <TrackingAutoRefresh orderId={order.id} snapshot={trackingSnapshot(order)} action={refreshMyTrackingAction} />
       <div>
         <Link href="/account/orders" className="mb-3 inline-flex items-center gap-1 text-base font-semibold text-[#8C671A] hover:underline">
           <ChevronLeft className="h-5 w-5" aria-hidden="true" /> My orders
@@ -42,7 +48,22 @@ export default async function MyOrderPage({ params }: { params: Promise<{ id: st
         </div>
       </div>
 
-      {(order.tracking_number || order.tracking_url) && (
+      <OrderProgress status={order.status} placedAt={order.created_at} history={history} />
+
+      {order.shiprocket_order_id && order.status !== "cancelled" && (
+        <Card title="Shipment tracking">
+          <ShipmentTracking
+            courier={order.courier}
+            awb={order.tracking_number}
+            trackingUrl={order.tracking_url}
+            status={order.shiprocket_status}
+            location={order.shiprocket_location}
+            scans={order.shiprocket_scans}
+          />
+        </Card>
+      )}
+
+      {!order.shiprocket_order_id && (order.tracking_number || order.tracking_url) && (
         <div className="flex flex-col gap-3 rounded-2xl border border-[#E5DEC9] bg-[#FBF7EE] p-5 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-start gap-3">
             <Truck className="mt-0.5 h-6 w-6 shrink-0 text-[#8C671A]" aria-hidden="true" />

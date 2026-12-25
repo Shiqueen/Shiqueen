@@ -83,9 +83,11 @@ export default function ProductCard({ product, eager = false }: ProductCardProps
             <span className="font-sans text-[12.5px] font-bold text-[#111111] sm:text-[15.5px] xl:text-[17px] 2xl:text-[18.5px]">
               ₹{product.price.toLocaleString("en-IN")}
             </span>
-            <span className="font-sans text-[9.5px] font-medium text-[#171717]/65 line-through sm:text-xs xl:text-[13px] xl:font-semibold xl:text-[#171717]/75 2xl:text-[14px]">
-              ₹{product.originalPrice.toLocaleString("en-IN")}
-            </span>
+            {product.originalPrice > product.price && (
+              <span className="font-sans text-[9.5px] font-medium text-[#171717]/65 line-through sm:text-xs xl:text-[13px] xl:font-semibold xl:text-[#171717]/75 2xl:text-[14px]">
+                ₹{product.originalPrice.toLocaleString("en-IN")}
+              </span>
+            )}
           </div>
 
           <button

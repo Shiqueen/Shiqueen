@@ -211,6 +211,9 @@ export async function markOrderPaid(opts: {
           }
         }
 
+        // Completed but with no order: an admin deleted it. A repeated webhook must not bring it back.
+        if (intent.status === "completed") return { found: true, transitioned: false };
+
         const intentItems = Array.isArray(intent.items) ? intent.items : [];
         const addr = intent.shipping_address ?? {};
 

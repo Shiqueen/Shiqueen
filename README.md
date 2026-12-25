@@ -52,6 +52,28 @@ SEED_ADMIN_EMAIL=you@example.com SEED_ADMIN_PASSWORD='StrongPass123' npm run db:
 - **Caching**: the storefront catalogue is cached (`lib/server/catalog.ts`) and refreshed
   instantly by admin changes via `refreshStorefront()`.
 
+## Shiprocket shipping
+
+Setup:
+
+1. Fill the `SHIPROCKET_*` values in `.env` (and on the host) using a dedicated API user.
+2. Run `npm run db:migrate` to add the shipping columns.
+3. In Shiprocket → Settings → API → Webhooks, add `https://<your-domain>/api/webhooks/courier`
+   with the token set to `SHIPROCKET_WEBHOOK_SECRET`. Keep that path: Shiprocket rejects URLs
+   containing "shiprocket" or "sr". Without the secret the endpoint refuses every request.
+
+How it works:
+
+- **Admin → order → Ship via Shiprocket**: confirm weight and size, then click *Ship Now* in
+  Shiprocket and pick a courier. Unpaid online orders can't be sent.
+- **Tracking**: AWB, courier, status and scans arrive by webhook. *Sync status* (one order),
+  *Sync with Shiprocket* (order list) and open order pages also pull them, as a fallback.
+- The order moves to **Shipped** / **Delivered** automatically. Courier cancellations and returns
+  (RTO) only raise a warning: an admin sets *Cancelled* or *Returned*, which restocks items.
+- Courier updates don't email the customer.
+- **Product page**: the pincode box checks real serviceability, and falls back to the standard
+  delivery estimate if Shiprocket isn't set up or is unreachable.
+
 ## Key folders
 
 - `app/(auth)` — sign-in/up pages and auth Server Actions
