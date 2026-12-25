@@ -4,6 +4,7 @@ import { refresh, updateTag } from "next/cache";
 import { sql } from "@/lib/server/db";
 import { requireAdmin } from "@/lib/server/session";
 import { CONTENT_TAG } from "@/lib/server/content";
+import { sendTestOrderAlert } from "@/lib/server/email";
 import { DEFAULT_SETTINGS, type StoreSettings } from "@/lib/settings-defaults";
 
 export interface FormState {
@@ -17,6 +18,8 @@ const nonNegInt = (fd: FormData, key: string) => {
   return Number.isFinite(n) && n >= 0 ? n : NaN;
 };
 const on = (fd: FormData, key: string) => fd.get(key) === "on";
+
+const emailRe = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const LABELS: Partial<Record<keyof StoreSettings, string>> = {
   prepaid_discount_percent: "online payment discount",
@@ -68,7 +71,6 @@ export async function saveSettingsAction(_prev: FormState, fd: FormData): Promis
   }
   if (!next.online_enabled && !next.cod_enabled) return { error: "Keep at least one payment method switched on, or customers can't check out." };
   if (next.prepaid_discount_percent > 90) return { error: "The online payment discount can't be more than 90%." };
-  const emailRe = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
   if (next.support_email && !emailRe.test(next.support_email)) return { error: "Support email isn't valid." };
   if (next.order_notification_email && !emailRe.test(next.order_notification_email)) return { error: "Order notification email isn't valid." };
 
@@ -81,4 +83,26 @@ export async function saveSettingsAction(_prev: FormState, fd: FormData): Promis
   updateTag(CONTENT_TAG);
   refresh();
   return { message: "Settings saved." };
+}
+
+/** Sends a sample new-order alert to the address typed in the form (it needn't be saved yet). */
+export async function sendTestOrderAlertAction(rawEmail: string): Promise<FormState> {
+  await requireAdmin();
+
+  const email = String(rawEmail ?? "").trim().slice(0, 200);
+  if (!emailRe.test(email)) return { error: "Enter a valid email address first." };
+
+  const result = await sendTestOrderAlert(email);
+  if (result.ok) return { message: `Test email sent to ${email}. Check your inbox and spam folder.` };
+
+  switch (result.reason) {
+    case "not_configured":
+      return { error: "Email isn't set up: BREVO_API_KEY is missing on the server." };
+    case "ip_blocked":
+      return { error: `Brevo blocked this server's IP address. Allow it in Brevo → Security → Authorised IPs. Brevo said: ${result.detail}` };
+    case "network":
+      return { error: "Couldn't reach Brevo. Please try again in a moment." };
+    default:
+      return { error: `Brevo rejected the email: ${result.detail}` };
+  }
 }

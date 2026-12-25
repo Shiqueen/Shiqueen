@@ -11,11 +11,18 @@ interface SendEmailInput {
   html: string;
 }
 
-export async function sendEmail({ to, subject, html }: SendEmailInput): Promise<boolean> {
+export type EmailResult = { ok: true } | { ok: false; reason: "not_configured" | "ip_blocked" | "rejected" | "network"; detail: string };
+
+export async function sendEmail(input: SendEmailInput): Promise<boolean> {
+  return (await deliverEmail(input)).ok;
+}
+
+/** Same as sendEmail, but says why a send failed. */
+async function deliverEmail({ to, subject, html }: SendEmailInput): Promise<EmailResult> {
   const apiKey = process.env.BREVO_API_KEY;
   if (!apiKey) {
     console.error("[email] BREVO_API_KEY is not configured");
-    return false;
+    return { ok: false, reason: "not_configured", detail: "" };
   }
   try {
     const res = await fetch(BREVO_URL, {
@@ -33,13 +40,21 @@ export async function sendEmail({ to, subject, html }: SendEmailInput): Promise<
       signal: AbortSignal.timeout(20000),
     });
     if (!res.ok) {
-      console.error("[email] Brevo error", res.status, await res.text().catch(() => ""));
-      return false;
+      const text = await res.text().catch(() => "");
+      console.error("[email] Brevo error", res.status, text);
+      let detail = "";
+      try {
+        detail = String(JSON.parse(text).message ?? "");
+      } catch {
+        // Not JSON: the status code is all we have.
+      }
+      const ipBlocked = res.status === 401 && /ip address/i.test(detail);
+      return { ok: false, reason: ipBlocked ? "ip_blocked" : "rejected", detail: detail || `HTTP ${res.status}` };
     }
-    return true;
+    return { ok: true };
   } catch (err) {
     console.error("[email] send failed", err);
-    return false;
+    return { ok: false, reason: "network", detail: "" };
   }
 }
 
@@ -117,15 +132,33 @@ export function sendOrderConfirmationEmail(o: OrderEmailData) {
   return sendEmail({ to: { email: o.email, name: o.customerName }, subject: `Order ${o.orderNumber} received`, html });
 }
 
-export function sendAdminOrderNotification(to: string, o: OrderEmailData) {
-  if (!to) return Promise.resolve(false);
+function adminOrderEmail(to: string, o: OrderEmailData): SendEmailInput {
   const html = layout(
     `New order ${o.orderNumber}`,
     `<p><strong>${escapeHtml(o.customerName)}</strong> placed an order (${o.paymentMethod.toUpperCase()}).</p>
      ${orderTable(o)}
      <p><strong>Ship to:</strong> ${escapeHtml(o.address)}</p>`
   );
-  return sendEmail({ to: { email: to }, subject: `🛍 New order ${o.orderNumber} — ${inr(o.total)}`, html });
+  return { to: { email: to }, subject: `🛍 New order ${o.orderNumber} — ${inr(o.total)}`, html };
+}
+
+export function sendAdminOrderNotification(to: string, o: OrderEmailData) {
+  if (!to) return Promise.resolve(false);
+  return sendEmail(adminOrderEmail(to, o));
+}
+
+/** Sends the real new-order alert with sample data, so admins can check delivery. */
+export function sendTestOrderAlert(to: string): Promise<EmailResult> {
+  const email = adminOrderEmail(to, {
+    orderNumber: "TEST",
+    customerName: "Test Customer",
+    email: "",
+    total: 999,
+    paymentMethod: "cod",
+    items: [{ name: "Sample item (this is not a real order)", quantity: 1, lineTotal: 999, finish: "Gold" }],
+    address: "Sample address, for testing only",
+  });
+  return deliverEmail({ ...email, subject: `[TEST] ${email.subject}` });
 }
 
 export function sendOrderStatusEmail(o: { email: string; name: string; orderNumber: string; status: string; trackingUrl?: string; trackingNumber?: string; courier?: string }) {

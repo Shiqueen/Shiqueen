@@ -1,9 +1,9 @@
 "use client";
 
-import { useActionState, useState, type ReactNode } from "react";
-import { Banknote, Bell, CreditCard, Lock, MessageSquareText, Truck } from "lucide-react";
-import { Alert, Field, Input, SubmitButton, Textarea } from "@/components/ui/form";
-import { saveSettingsAction } from "@/app/admin/_actions/settings";
+import { useActionState, useState, useTransition, type ReactNode } from "react";
+import { Banknote, Bell, CreditCard, Loader2, Lock, MessageSquareText, Send, Truck } from "lucide-react";
+import { Alert, Button, Field, Input, SubmitButton, Textarea } from "@/components/ui/form";
+import { saveSettingsAction, sendTestOrderAlertAction, type FormState } from "@/app/admin/_actions/settings";
 import type { StoreSettings } from "@/lib/settings-defaults";
 
 export type SettingsTab = "payments" | "shipping" | "reviews" | "store" | "security";
@@ -52,6 +52,48 @@ function Panel({ title, description, children }: { title: string; description?: 
       </header>
       <div className="p-5 sm:p-7">{children}</div>
     </section>
+  );
+}
+
+function OrderAlertField({ initialEmail }: { initialEmail: string }) {
+  const [email, setEmail] = useState(initialEmail);
+  const [result, setResult] = useState<FormState>({});
+  const [sending, startSending] = useTransition();
+
+  const sendTest = () =>
+    startSending(async () => {
+      setResult({});
+      try {
+        setResult(await sendTestOrderAlertAction(email));
+      } catch {
+        setResult({ error: "Couldn't send the test email. Please try again." });
+      }
+    });
+
+  return (
+    <div className="min-w-0">
+      <Field label="New-order alert email" htmlFor="order_notification_email" hint="Receives an email for every new order.">
+        <Input
+          id="order_notification_email"
+          name="order_notification_email"
+          type="email"
+          value={email}
+          onChange={(e) => {
+            setEmail(e.target.value);
+            setResult({});
+          }}
+        />
+      </Field>
+      <Button type="button" variant="secondary" size="sm" className="mt-3" onClick={sendTest} disabled={sending || !email.trim()}>
+        {sending ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Send className="h-4 w-4" aria-hidden="true" />}
+        {sending ? "Sending…" : "Send test email"}
+      </Button>
+      {(result.error || result.message) && (
+        <div className="mt-3 [overflow-wrap:anywhere]">
+          <Alert tone={result.error ? "error" : "success"}>{result.error ?? result.message}</Alert>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -304,9 +346,7 @@ export default function SettingsForm({
                 <Field label="Store name" htmlFor="store_name">
                   <Input id="store_name" name="store_name" maxLength={80} defaultValue={initial.store_name} />
                 </Field>
-                <Field label="New-order alert email" htmlFor="order_notification_email" hint="Receives an email for every new order.">
-                  <Input id="order_notification_email" name="order_notification_email" type="email" defaultValue={initial.order_notification_email} />
-                </Field>
+                <OrderAlertField initialEmail={initial.order_notification_email} />
                 <Field label="Support email" htmlFor="support_email">
                   <Input id="support_email" name="support_email" type="email" defaultValue={initial.support_email} />
                 </Field>
